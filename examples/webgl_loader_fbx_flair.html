@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<title>Modelo FBX con textura</title>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<link rel="stylesheet" href="main.css">
+</head>
+
+<body>
+
+<script type="importmap">
+			{
+				"imports": {
+					"three": "../build/three.module.js",
+					"three/addons/": "./jsm/"
+				}
+			}
+</script>
+
+<script type="module">
+
+import * as THREE from 'three';
+import Stats from 'three/addons/libs/stats.module.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+import { GUI } from 'three/addons/libs/lil-gui.module.min.js';
+
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+import { Audio, AudioListener, AudioLoader } from 'three';
+
+// VARIABLES
+let camera, scene, renderer, object, mixer , loader, guiMorphsFolder;
+
+const clock = new THREE.Clock();
+
+init();
+
+function init() {
+	// ESCENA
+	scene = new THREE.Scene();
+	scene.background = new THREE.Color(0xa0a0a0);
+	scene.fog = new THREE.Fog( 0xa0a0a0, 200, 1000 );
+	 
+	// CAMARA
+	camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 1, 2000);
+	camera.position.set(100, 200, 300);
+
+	// LUCES
+	const hemiLight = new THREE.HemisphereLight(0xffffff, 0x444444, 2);
+	hemiLight.position.set(0, 200, 0);
+	scene.add(hemiLight);
+
+	const dirLight = new THREE.DirectionalLight( 0xffffff, 5 );
+				dirLight.position.set( 0, 200, 100 );
+				dirLight.castShadow = true;
+				dirLight.shadow.camera.top = 300;
+				dirLight.shadow.camera.bottom = - 300;
+				dirLight.shadow.camera.left = - 300;
+				dirLight.shadow.camera.right = 300;
+
+
+				scene.add( dirLight );
+
+	// 🔥 LUZ SUPERIOR (REQUISITO)
+	const topLight = new THREE.DirectionalLight(0xffffff, 3);
+	topLight.position.set(0, 500, 0);
+	topLight.intensity = 1;
+	topLight.castShadow = true; // 👈 CLAVE
+
+	topLight.shadow.mapSize.width = 2048;
+	topLight.shadow.mapSize.height = 2048;
+
+	scene.add(topLight);
+	
+	// SUELO
+	const textureLoader = new THREE.TextureLoader();
+	const floorTexture = textureLoader.load('textures/cespet.jpg');
+
+	floorTexture.wrapS = THREE.RepeatWrapping;
+	floorTexture.wrapT = THREE.RepeatWrapping;
+	floorTexture.repeat.set(10, 10); // repite la textura
+
+	const floor = new THREE.Mesh(
+	new THREE.PlaneGeometry(2000, 2000),
+	new THREE.MeshStandardMaterial({
+		map: floorTexture
+	})
+);
+
+floor.rotation.x = -Math.PI / 2;
+floor.receiveShadow = true;
+scene.add(floor);
+
+
+	// RENDER
+	renderer = new THREE.WebGLRenderer({ antialias: true });
+	renderer.setSize(window.innerWidth, window.innerHeight);
+	document.body.appendChild(renderer.domElement);
+	renderer.shadowMap.enabled = true;
+	renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+	renderer.physicallyCorrectLights = true;
+	renderer.outputColorSpace = THREE.SRGBColorSpace;
+	
+	// CONTROLES
+	const controls = new OrbitControls(camera, renderer.domElement);
+	controls.target.set(0, 100, 0);
+	controls.update();
+
+	const fillLight = new THREE.DirectionalLight(0xffffff, 1);
+	fillLight.position.set(-100, 100, -100);
+	scene.add(fillLight);
+
+	// CARGAR MODELO (🔥 SOLO UNO)
+	loadModel();
+
+	window.addEventListener('resize', onWindowResize);
+
+	// ✅ CORREGIDO: RUTAS SEGÚN TU ESTRUCTURA
+	const rgbeLoader = new RGBELoader();
+	rgbeLoader.load('models/rgbe/suburban_soccer_park_8k.hdr', function (texture) {
+		texture.mapping = THREE.EquirectangularReflectionMapping;
+		scene.background = texture;
+		scene.environment = texture;
+		console.log("HDR cargado exitosamente");
+		
+		const listener = new AudioListener();
+		camera.add(listener);
+
+		const sound = new Audio(listener);
+		const audioLoader = new AudioLoader();
+		// ✅ CORREGIDO: El audio está en la carpeta rgbe
+		audioLoader.load('models/rgbe/Snow-Informer.mp3', function (buffer) {
+			console.log("Audio cargado exitosamente");
+			sound.setBuffer(buffer);
+			sound.setLoop(true);
+			sound.setVolume(0.5);
+			sound.play();
+		}, undefined, function(error) {
+			console.error("Error cargando audio:", error);
+		});
+	}, undefined, function(error) {
+		console.error("Error cargando HDR:", error);
+	});
+}
+
+// 📦 CARGAR MODELO
+function loadModel() {
+
+	const loader = new FBXLoader();
+
+	// ✅ CORREGIDO: Ruta correcta del FBX
+	loader.load('models/fbx/Dig And Plant Seeds.fbx', function (fbx) {
+
+		object = fbx;
+
+		// 🎬 ANIMACION
+		if (fbx.animations.length > 0) {
+			mixer = new THREE.AnimationMixer(fbx);
+			const action = mixer.clipAction(fbx.animations[0]);
+			action.play();
+		}
+
+		// 🎨 TEXTURA
+		const textureLoader = new THREE.TextureLoader();
+
+		// ✅ CORREGIDO: Ruta correcta de la textura
+		const texture = textureLoader.load('textures/cebras.jpg'); 
+		texture.flipY = false;
+
+		// 🧱 APLICAR MATERIAL
+		object.traverse(function (child) {
+
+			if (child.isMesh) {
+
+				child.castShadow = true;
+				child.receiveShadow = true;
+
+				child.material = new THREE.MeshStandardMaterial({
+					map: texture,      // textura
+					color: 0xffffff,  // base
+					roughness: 0.2,
+					metalness: 0.6
+				});
+
+			}
+
+		});
+
+		scene.add(object);
+
+	});
+
+}
+
+// RESPONSIVE
+function onWindowResize() {
+
+	camera.aspect = window.innerWidth / window.innerHeight;
+	camera.updateProjectionMatrix();
+	renderer.setSize(window.innerWidth, window.innerHeight);
+
+}
+
+// ANIMACION
+function animate() {
+
+	requestAnimationFrame(animate);
+
+	const delta = clock.getDelta();
+	if (mixer) mixer.update(delta);
+
+	renderer.render(scene, camera);
+
+}
+
+animate();
+
+</script>
+
+</body>
+</html>
